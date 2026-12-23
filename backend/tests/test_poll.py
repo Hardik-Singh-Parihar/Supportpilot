@@ -1,0 +1,136 @@
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_poll_requires_secret(monkeypatch) -> None:
+    monkeypatch.setattr("app.main.settings.poll_secret", "top-secret")
+    res = client.post("/poll")
+    assert res.status_code == 401
+
+    res_wrong = client.post("/poll", headers={"X-Poll-Secret": "wrong"})
+    assert res_wrong.status_code == 401
+
+
+def test_poll_success_and_duplicate_skip(monkeypatch) -> None:
+    monkeypatch.setattr("app.main.settings.poll_secret", "top-secret")
+    unread = [
+        {
+            "gmail_message_id": "gm-1",
+            "gmail_thread_id": "th-1",
+            "sender": "alice@example.com",
+            "subject": "Delivery",
+            "body": "How long does delivery take?",
+        }
+    ]
+
+    with (
+        patch("app.services.orchestrator.fetch_unread_messages", return_value=unread),
+        patch("app.db.get_message_by_gmail_id", side_effect=[None, {"id": "m-1"}]),
+        patch(
+            "app.db.create_ticket",
+            return_value={"id": "t-1", "status": "processing"},
+        ),
+        patch(
+            "app.db.update_ticket",
+            side_effect=lambda tid, data: {"id": tid, **data},
+        ),
+        patch("app.db.create_message", side_effect=lambda data: data),
+        patch("app.db.create_agent_run", side_effect=lambda data: data),
+        patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.claim_ticket_for_reply", return_value=True),
+        patch(
+            "app.services.orchestrator.classify_email",
+            return_value={
+                "intent": "question",
+                "product": "delivery",
+                "problem_type": "delay",
+                "confidence": 0.95,
+                "needs_human": False,
+                "reason": "Delivery question",
+            },
+        ),
+        patch(
+            "app.services.orchestrator.draft_reply",
+            return_value={
+                "supported": True,
+                "reply": "Delivery takes 3 to 7 business days.",
+                "escalate": False,
+                "reason": "",
+            },
+        ),
+        patch("app.services.orchestrator.send_reply", return_value={"id": "sent-1"}) as mock_send,
+    ):
+        res1 = client.post("/poll", headers={"X-Poll-Secret": "top-secret"})
+        res2 = client.post("/poll", headers={"X-Poll-Secret": "top-secret"})
+
+    assert res1.status_code == 200
+    assert res1.json()["results"][0]["ticket"]["status"] == "replied"
+    mock_send.assert_called_once()
+
+    assert res2.status_code == 200
+    assert res2.json()["results"][0]["skipped"] is True
+
+
+def test_poll_send_error_marks_failed(monkeypatch) -> None:
+    monkeypatch.setattr("app.main.settings.poll_secret", "top-secret")
+    unread = [
+        {
+            "gmail_message_id": "gm-2",
+            "gmail_thread_id": "th-2",
+            "sender": "alice@example.com",
+            "subject": "Delivery",
+            "body": "How long does delivery take?",
+        }
+    ]
+
+    with (
+        patch("app.services.orchestrator.fetch_unread_messages", return_value=unread),
+        patch("app.db.get_message_by_gmail_id", return_value=None),
+        patch(
+            "app.db.create_ticket",
+            return_value={"id": "t-2", "status": "processing"},
+        ),
+        patch(
+            "app.db.update_ticket",
+            side_effect=lambda tid, data: {"id": tid, **data},
+        ),
+        patch("app.db.create_message", side_effect=lambda data: data),
+        patch("app.db.create_agent_run", side_effect=lambda data: data),
+        patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.claim_ticket_for_reply", return_value=True),
+        patch(
+            "app.services.orchestrator.classify_email",
+            return_value={
+                "intent": "question",
+                "product": "delivery",
+                "problem_type": "delay",
+                "confidence": 0.95,
+                "needs_human": False,
+                "reason": "Delivery question",
+            },
+        ),
+        patch(
+            "app.services.orchestrator.draft_reply",
+            return_value={
+                "supported": True,
+                "reply": "Delivery takes 3 to 7 business days.",
+                "escalate": False,
+                "reason": "",
+            },
+        ),
+        patch(
+            "app.services.orchestrator.send_reply",
+            side_effect=RuntimeError("Gmail 500"),
+        ),
+    ):
+        res = client.post("/poll", headers={"X-Poll-Secret": "top-secret"})
+
+    assert res.status_code == 200
+    result = res.json()["results"][0]
+    assert result["failed"] is True
+    assert result["ticket"]["status"] == "failed"

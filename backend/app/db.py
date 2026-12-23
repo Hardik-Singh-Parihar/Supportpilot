@@ -32,6 +32,19 @@ def update_ticket(ticket_id: str, data: dict[str, Any]) -> dict[str, Any]:
     return res.data[0]
 
 
+def claim_ticket_for_reply(ticket_id: str) -> bool:
+    """Atomically claim a ticket (processing -> reply_ready). Returns True if claimed."""
+    res = (
+        get_supabase()
+        .table("tickets")
+        .update({"status": "reply_ready"})
+        .eq("id", ticket_id)
+        .eq("status", "processing")
+        .execute()
+    )
+    return bool(res.data)
+
+
 def get_message_by_gmail_id(gmail_message_id: str) -> dict[str, Any] | None:
     res = (
         get_supabase()
@@ -64,3 +77,63 @@ def is_agent_enabled(agent: str) -> bool:
     if not res.data:
         return True
     return bool(res.data[0]["enabled"])
+
+
+def list_tickets() -> list[dict[str, Any]]:
+    res = (
+        get_supabase()
+        .table("tickets")
+        .select("*")
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return res.data
+
+
+def get_ticket_with_messages(ticket_id: str) -> dict[str, Any] | None:
+    ticket = get_ticket(ticket_id)
+    if not ticket:
+        return None
+    msgs = (
+        get_supabase()
+        .table("messages")
+        .select("*")
+        .eq("ticket_id", ticket_id)
+        .order("created_at")
+        .execute()
+    )
+    runs = (
+        get_supabase()
+        .table("agent_runs")
+        .select("*")
+        .eq("ticket_id", ticket_id)
+        .order("created_at")
+        .execute()
+    )
+    return {**ticket, "messages": msgs.data, "agent_runs": runs.data}
+
+
+def list_agent_runs() -> list[dict[str, Any]]:
+    res = (
+        get_supabase()
+        .table("agent_runs")
+        .select("*")
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return res.data
+
+
+def list_agents() -> list[dict[str, Any]]:
+    res = get_supabase().table("agent_settings").select("*").execute()
+    return res.data
+
+
+def set_agent_enabled(agent: str, enabled: bool) -> dict[str, Any]:
+    res = (
+        get_supabase()
+        .table("agent_settings")
+        .upsert({"agent": agent, "enabled": enabled}, on_conflict="agent")
+        .execute()
+    )
+    return res.data[0]

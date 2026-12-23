@@ -1,4 +1,5 @@
 import base64
+from email.message import EmailMessage
 from email.utils import parseaddr
 from pathlib import Path
 from typing import Any
@@ -148,3 +149,25 @@ def fetch_unread_messages(
         )
 
     return results
+
+
+def send_reply(
+    to: str,
+    subject: str,
+    body: str,
+    thread_id: str = "",
+    service: Any = None,
+) -> dict[str, Any]:
+    """Send a threaded email reply via Gmail API."""
+    gmail = service or get_gmail_service()
+    msg = EmailMessage()
+    msg["To"] = to
+    msg["Subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}"
+    msg.set_content(body)
+
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
+    payload: dict[str, Any] = {"raw": raw}
+    if thread_id:
+        payload["threadId"] = thread_id
+
+    return gmail.users().messages().send(userId="me", body=payload).execute()
