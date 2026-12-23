@@ -87,7 +87,7 @@ def is_allowed_message(
     if own_email and sender_lower == own_email.strip().lower():
         return False
 
-    if not allowed_senders or sender_lower not in allowed_senders:
+    if allowed_senders and sender_lower not in allowed_senders:
         return False
 
     return True

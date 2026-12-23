@@ -8,7 +8,7 @@ client = TestClient(app)
 
 
 def test_simulate_reply_ready(monkeypatch) -> None:
-    monkeypatch.setattr("app.main.settings.api_token", "")
+    monkeypatch.setattr("app.auth.settings.api_token", "test-token")
     created_messages = []
     created_runs = []
 
@@ -54,6 +54,7 @@ def test_simulate_reply_ready(monkeypatch) -> None:
     ):
         res = client.post(
             "/simulate",
+            headers={"Authorization": "Bearer test-token"},
             json={
                 "sender": "user@example.com",
                 "subject": "Delivery",
@@ -72,7 +73,7 @@ def test_simulate_reply_ready(monkeypatch) -> None:
 
 
 def test_simulate_keyword_escalates(monkeypatch) -> None:
-    monkeypatch.setattr("app.main.settings.api_token", "")
+    monkeypatch.setattr("app.auth.settings.api_token", "test-token")
     created_runs = []
 
     with (
@@ -93,6 +94,7 @@ def test_simulate_keyword_escalates(monkeypatch) -> None:
     ):
         res = client.post(
             "/simulate",
+            headers={"Authorization": "Bearer test-token"},
             json={
                 "sender": "user@example.com",
                 "subject": "Angry",
