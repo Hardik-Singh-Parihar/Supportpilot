@@ -1,122 +1,201 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react';
+import {
+  getAgents,
+  getRuns,
+  getTickets,
+  simulateEmail,
+  toggleAgent,
+} from './api/client';
+import './App.css';
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [token, setToken] = useState(() => sessionStorage.getItem('sp_token') || '');
+  const [tokenInput, setTokenInput] = useState('');
+  const [tickets, setTickets] = useState([]);
+  const [runs, setRuns] = useState([]);
+  const [agents, setAgents] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const [sender, setSender] = useState('customer@example.com');
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+
+  async function loadAll(activeToken) {
+    setLoading(true);
+    setError('');
+    try {
+      const [t, r, a] = await Promise.all([
+        getTickets(activeToken),
+        getRuns(activeToken),
+        getAgents(activeToken),
+      ]);
+      setTickets(t);
+      setRuns(r);
+      setAgents(a);
+    } catch (err) {
+      setError(err.message || 'Failed to load data');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (token) {
+      loadAll(token);
+    }
+  }, [token]);
+
+  function handleLogin(e) {
+    e.preventDefault();
+    const trimmed = tokenInput.trim();
+    if (!trimmed) return;
+    sessionStorage.setItem('sp_token', trimmed);
+    setToken(trimmed);
+    setTokenInput('');
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem('sp_token');
+    setToken('');
+    setTickets([]);
+    setRuns([]);
+    setAgents([]);
+  }
+
+  async function handleSimulate(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      await simulateEmail({ sender, subject, body }, token);
+      setSubject('');
+      setBody('');
+      await loadAll(token);
+    } catch (err) {
+      setError(err.message || 'Simulation failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleToggleAgent(name, enabled) {
+    setError('');
+    try {
+      await toggleAgent(name, enabled, token);
+      await loadAll(token);
+    } catch (err) {
+      setError(err.message || 'Failed to update agent');
+    }
+  }
+
+  if (!token) {
+    return (
+      <main style={{ maxWidth: 420, margin: '4rem auto', padding: '1rem' }}>
+        <h1>SupportPilot Login</h1>
+        <form onSubmit={handleLogin} style={{ display: 'grid', gap: '0.75rem' }}>
+          <input
+            type="password"
+            placeholder="Enter API_TOKEN"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            required
+          />
+          <button type="submit">Sign In</button>
+        </form>
+      </main>
+    );
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
+    <main style={{ maxWidth: 960, margin: '2rem auto', padding: '1rem' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1>SupportPilot</h1>
         <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
+          <button type="button" onClick={() => loadAll(token)} disabled={loading}>
+            Refresh
+          </button>{' '}
+          <button type="button" onClick={handleLogout}>
+            Sign Out
+          </button>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+      </header>
+
+      {loading && <p>Loading...</p>}
+      {error && <p style={{ color: 'crimson' }}>{error}</p>}
+
+      <section style={{ marginTop: '1.5rem' }}>
+        <h2>Simulate Email</h2>
+        <form onSubmit={handleSimulate} style={{ display: 'grid', gap: '0.5rem', maxWidth: 500 }}>
+          <input
+            type="email"
+            placeholder="Sender"
+            value={sender}
+            onChange={(e) => setSender(e.target.value)}
+            required
+          />
+          <input
+            type="text"
+            placeholder="Subject"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            required
+          />
+          <textarea
+            placeholder="Body"
+            rows={3}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            required
+          />
+          <button type="submit" disabled={loading}>
+            Send Test Message
+          </button>
+        </form>
       </section>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+      <section style={{ marginTop: '1.5rem' }}>
+        <h2>Agents</h2>
+        {['classify', 'respond'].map((name) => {
+          const found = agents.find((a) => a.agent === name);
+          const enabled = found ? found.enabled : true;
+          return (
+            <label key={name} style={{ marginRight: '1rem' }}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => handleToggleAgent(name, e.target.checked)}
+              />{' '}
+              {name}
+            </label>
+          );
+        })}
       </section>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      <section style={{ marginTop: '1.5rem' }}>
+        <h2>Tickets ({tickets.length})</h2>
+        <ul>
+          {tickets.map((t) => (
+            <li key={t.id}>
+              <strong>{t.subject || '(no subject)'}</strong> — {t.sender} [{t.status}]
+              {t.escalation_reason ? ` (${t.escalation_reason})` : ''}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section style={{ marginTop: '1.5rem' }}>
+        <h2>Agent Runs ({runs.length})</h2>
+        <ul>
+          {runs.map((r) => (
+            <li key={r.id}>
+              {r.agent}: {r.status} ({r.decision}) — {r.duration_ms}ms
+            </li>
+          ))}
+        </ul>
+      </section>
+    </main>
+  );
 }
 
-export default App
+export default App;

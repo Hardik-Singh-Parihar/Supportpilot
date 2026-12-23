@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     poll_secret: str = ""
     frontend_origin: str = "http://localhost:5173"
     allowed_senders: str = ""
+    gmail_credentials_json: str = ""
+    gmail_token_json: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

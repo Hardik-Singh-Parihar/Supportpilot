@@ -1,4 +1,5 @@
 import base64
+import json
 from email.message import EmailMessage
 from email.utils import parseaddr
 from pathlib import Path
@@ -31,12 +32,21 @@ def get_gmail_service(
 ) -> Any:
     """Authenticate with Gmail OAuth (gmail.modify) and return the API service."""
     creds: Credentials | None = None
-    if token_path.exists():
+    if settings.gmail_token_json:
+        creds = Credentials.from_authorized_user_info(
+            json.loads(settings.gmail_token_json), SCOPES
+        )
+    elif token_path.exists():
         creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
 
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
+        elif settings.gmail_credentials_json:
+            flow = InstalledAppFlow.from_client_config(
+                json.loads(settings.gmail_credentials_json), SCOPES
+            )
+            creds = flow.run_local_server(port=0)
         else:
             if not credentials_path.exists():
                 raise FileNotFoundError(
@@ -46,7 +56,8 @@ def get_gmail_service(
                 str(credentials_path), SCOPES
             )
             creds = flow.run_local_server(port=0)
-        token_path.write_text(creds.to_json(), encoding="utf-8")
+        if not settings.gmail_token_json:
+            token_path.write_text(creds.to_json(), encoding="utf-8")
 
     return build("gmail", "v1", credentials=creds)
 
