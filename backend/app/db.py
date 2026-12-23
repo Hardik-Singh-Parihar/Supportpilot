@@ -25,3 +25,42 @@ def get_ticket(ticket_id: str) -> dict[str, Any] | None:
 
 def delete_ticket(ticket_id: str) -> None:
     get_supabase().table("tickets").delete().eq("id", ticket_id).execute()
+
+
+def update_ticket(ticket_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    res = get_supabase().table("tickets").update(data).eq("id", ticket_id).execute()
+    return res.data[0]
+
+
+def get_message_by_gmail_id(gmail_message_id: str) -> dict[str, Any] | None:
+    res = (
+        get_supabase()
+        .table("messages")
+        .select("*")
+        .eq("gmail_message_id", gmail_message_id)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def create_message(data: dict[str, Any]) -> dict[str, Any]:
+    res = get_supabase().table("messages").insert(data).execute()
+    return res.data[0]
+
+
+def create_agent_run(data: dict[str, Any]) -> dict[str, Any]:
+    res = get_supabase().table("agent_runs").insert(data).execute()
+    return res.data[0]
+
+
+def is_agent_enabled(agent: str) -> bool:
+    res = (
+        get_supabase()
+        .table("agent_settings")
+        .select("enabled")
+        .eq("agent", agent)
+        .execute()
+    )
+    if not res.data:
+        return True
+    return bool(res.data[0]["enabled"])
