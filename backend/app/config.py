@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     api_token: str = ""
     poll_secret: str = ""
     frontend_origin: str = "http://localhost:5173"
+    allowed_senders: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
