@@ -167,3 +167,44 @@ def count_ai_processed_today() -> int:
         .execute()
     )
     return len(res.data)
+
+
+def list_stuck_reply_ready_tickets() -> list[dict[str, Any]]:
+    res = (
+        get_supabase()
+        .table("tickets")
+        .select("*")
+        .eq("status", "reply_ready")
+        .not_.is_("gmail_thread_id", "null")
+        .neq("gmail_thread_id", "")
+        .execute()
+    )
+    return res.data
+
+
+def get_latest_outgoing_message(ticket_id: str) -> dict[str, Any] | None:
+    res = (
+        get_supabase()
+        .table("messages")
+        .select("*")
+        .eq("ticket_id", ticket_id)
+        .eq("direction", "out")
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def get_latest_incoming_message(ticket_id: str) -> dict[str, Any] | None:
+    res = (
+        get_supabase()
+        .table("messages")
+        .select("*")
+        .eq("ticket_id", ticket_id)
+        .eq("direction", "in")
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None

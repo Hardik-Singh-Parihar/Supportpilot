@@ -1,3 +1,4 @@
+import logging
 import time
 from typing import Any
 
@@ -8,6 +9,8 @@ from app.agents.qa import check_reply_qa
 from app.agents.respond import draft_reply, load_knowledge
 from app.config import settings
 from app.services.gmail import fetch_unread_messages, send_reply
+
+logger = logging.getLogger(__name__)
 
 
 def _log_run(
@@ -173,17 +176,53 @@ def process_message(
     if not db.claim_ticket_for_reply(ticket_id):
         return {"skipped": True, "reason": "Ticket already claimed"}
 
+    db.create_message(
+        {
+            "ticket_id": ticket_id,
+            "direction": "out",
+            "body": draft["reply"],
+        }
+    )
+    return _send_ticket_reply(
+        ticket_id=ticket_id,
+        sender=sender,
+        subject=subject,
+        reply_text=draft["reply"],
+        gmail_thread_id=gmail_thread_id or "",
+        gmail_message_id=gmail_message_id or "",
+    )
+
+
+def _send_ticket_reply(
+    ticket_id: str,
+    sender: str,
+    subject: str,
+    reply_text: str,
+    gmail_thread_id: str,
+    gmail_message_id: str,
+) -> dict[str, Any]:
+    if db.count_replies_to_sender_last_hour(sender) >= 3:
+        return _escalate(ticket_id, "Hourly reply limit (3) per sender reached")
+
+    t0 = time.perf_counter()
+    logger.info(
+        "Sending reply for ticket=%s gmail_message_id=%s",
+        ticket_id,
+        gmail_message_id,
+    )
     try:
         send_reply(
             to=sender,
             subject=subject,
-            body=draft["reply"],
-            thread_id=gmail_thread_id or "",
+            body=reply_text,
+            thread_id=gmail_thread_id,
         )
     except Exception as exc:
-        ticket = db.update_ticket(
-            ticket_id, {"status": "failed", "escalation_reason": f"Send error: {exc}"}
-        )
+        _log_run(ticket_id, "send", "failed", "send_error", t0, error=str(exc))
+        ticket = db.get_ticket(ticket_id) or {
+            "id": ticket_id,
+            "status": "reply_ready",
+        }
         return {
             "ticket": ticket,
             "reply": None,
@@ -192,24 +231,49 @@ def process_message(
             "reason": f"Send error: {exc}",
         }
 
-    db.create_message(
-        {
-            "ticket_id": ticket_id,
-            "direction": "out",
-            "body": draft["reply"],
-        }
+    logger.info(
+        "Sent reply for ticket=%s gmail_message_id=%s",
+        ticket_id,
+        gmail_message_id,
     )
+    _log_run(ticket_id, "send", "ok", "sent", t0)
     ticket = db.update_ticket(ticket_id, {"status": "replied"})
     return {
         "ticket": ticket,
-        "reply": draft["reply"],
+        "reply": reply_text,
         "escalated": False,
         "reason": "",
     }
 
 
+def resend_stuck_tickets() -> list[dict[str, Any]]:
+    """Send replies for tickets stuck in reply_ready that have a gmail_thread_id."""
+    results: list[dict[str, Any]] = []
+    for ticket in db.list_stuck_reply_ready_tickets():
+        thread_id = ticket.get("gmail_thread_id")
+        if not thread_id:
+            continue
+        out_msg = db.get_latest_outgoing_message(ticket["id"])
+        if not out_msg:
+            continue
+        in_msg = db.get_latest_incoming_message(ticket["id"])
+        gmail_message_id = in_msg.get("gmail_message_id", "") if in_msg else ""
+        results.append(
+            _send_ticket_reply(
+                ticket_id=ticket["id"],
+                sender=ticket["sender"],
+                subject=ticket["subject"],
+                reply_text=out_msg["body"],
+                gmail_thread_id=thread_id,
+                gmail_message_id=gmail_message_id,
+            )
+        )
+    return results
+
+
 def poll_and_process(max_results: int = 10) -> dict[str, Any]:
-    """Fetch unread Gmail messages and process each through the pipeline."""
+    """Resend stuck reply_ready tickets, then fetch and process unread Gmail messages."""
+    stuck_results = resend_stuck_tickets()
     messages = fetch_unread_messages(max_results=max_results)
     results = [
         process_message(
@@ -222,4 +286,5 @@ def poll_and_process(max_results: int = 10) -> dict[str, Any]:
         )
         for m in messages
     ]
-    return {"processed": len(results), "results": results}
+    all_results = stuck_results + results
+    return {"processed": len(all_results), "results": all_results}
