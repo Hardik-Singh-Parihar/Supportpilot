@@ -24,6 +24,22 @@ def test_is_allowed_message_filters() -> None:
     assert not is_allowed_message(
         {"From": "stranger@example.com"}, "me@store.com", allowed
     )
+    assert not is_allowed_message(
+        {"From": "alice@example.com"}, "me@store.com", set()
+    )
+    assert is_allowed_message(
+        {"From": "anyone@example.com"}, "me@store.com", {"*"}
+    )
+    assert not is_allowed_message(
+        {"From": "anyone@example.com", "List-Id": "<list.example.com>"},
+        "me@store.com",
+        {"*"},
+    )
+    assert not is_allowed_message(
+        {"From": "mailer-daemon@example.com", "Return-Path": "<>"},
+        "me@store.com",
+        {"*"},
+    )
 
 
 def test_fetch_unread_messages(monkeypatch) -> None:

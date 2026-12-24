@@ -31,6 +31,7 @@ def test_simulate_reply_ready(monkeypatch) -> None:
             side_effect=lambda data: created_runs.append(data) or data,
         ),
         patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.count_ai_processed_today", return_value=0),
         patch(
             "app.services.orchestrator.classify_email",
             return_value={

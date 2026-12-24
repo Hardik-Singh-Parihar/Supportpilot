@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
 
@@ -137,3 +138,32 @@ def set_agent_enabled(agent: str, enabled: bool) -> dict[str, Any]:
         .execute()
     )
     return res.data[0]
+
+
+def count_replies_to_sender_last_hour(sender: str) -> int:
+    since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    res = (
+        get_supabase()
+        .table("tickets")
+        .select("id")
+        .eq("sender", sender)
+        .eq("status", "replied")
+        .gte("updated_at", since)
+        .execute()
+    )
+    return len(res.data)
+
+
+def count_ai_processed_today() -> int:
+    start_of_day = datetime.now(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ).isoformat()
+    res = (
+        get_supabase()
+        .table("agent_runs")
+        .select("id")
+        .eq("agent", "classify")
+        .gte("created_at", start_of_day)
+        .execute()
+    )
+    return len(res.data)

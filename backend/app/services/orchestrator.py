@@ -83,6 +83,9 @@ def process_message(
     if not db.is_agent_enabled("classify"):
         return _escalate(ticket_id, "classify agent is disabled")
 
+    if db.count_ai_processed_today() >= 30:
+        return _escalate(ticket_id, "Daily AI processing limit (30) reached")
+
     t0 = time.perf_counter()
     classification = classify_email(subject, body)
     db.update_ticket(
@@ -163,6 +166,9 @@ def process_message(
             "escalated": False,
             "reason": "",
         }
+
+    if db.count_replies_to_sender_last_hour(sender) >= 3:
+        return _escalate(ticket_id, "Hourly reply limit (3) per sender reached")
 
     if not db.claim_ticket_for_reply(ticket_id):
         return {"skipped": True, "reason": "Ticket already claimed"}

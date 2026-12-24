@@ -42,6 +42,8 @@ def test_poll_success_and_duplicate_skip(monkeypatch) -> None:
         patch("app.db.create_message", side_effect=lambda data: data),
         patch("app.db.create_agent_run", side_effect=lambda data: data),
         patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.count_ai_processed_today", return_value=0),
+        patch("app.db.count_replies_to_sender_last_hour", return_value=0),
         patch("app.db.claim_ticket_for_reply", return_value=True),
         patch(
             "app.services.orchestrator.classify_email",
@@ -102,6 +104,8 @@ def test_poll_send_error_marks_failed(monkeypatch) -> None:
         patch("app.db.create_message", side_effect=lambda data: data),
         patch("app.db.create_agent_run", side_effect=lambda data: data),
         patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.count_ai_processed_today", return_value=0),
+        patch("app.db.count_replies_to_sender_last_hour", return_value=0),
         patch("app.db.claim_ticket_for_reply", return_value=True),
         patch(
             "app.services.orchestrator.classify_email",
@@ -134,3 +138,66 @@ def test_poll_send_error_marks_failed(monkeypatch) -> None:
     result = res.json()["results"][0]
     assert result["failed"] is True
     assert result["ticket"]["status"] == "failed"
+
+
+def test_daily_ai_limit_escalates() -> None:
+    from app.services.orchestrator import process_message
+
+    with (
+        patch("app.db.get_message_by_gmail_id", return_value=None),
+        patch("app.db.create_ticket", return_value={"id": "t-10", "status": "processing"}),
+        patch("app.db.update_ticket", side_effect=lambda tid, data: {"id": tid, **data}),
+        patch("app.db.create_message", side_effect=lambda data: data),
+        patch("app.db.create_agent_run", side_effect=lambda data: data),
+        patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.count_ai_processed_today", return_value=0),
+        patch("app.db.count_replies_to_sender_last_hour", return_value=0),
+        patch("app.db.count_ai_processed_today", return_value=30),
+    ):
+        res = process_message("a@b.com", "Hi", "Help")
+
+    assert res["escalated"] is True
+    assert res["ticket"]["status"] == "awaiting_human"
+    assert "30" in res["reason"]
+
+
+def test_hourly_sender_limit_escalates() -> None:
+    from app.services.orchestrator import process_message
+
+    with (
+        patch("app.db.get_message_by_gmail_id", return_value=None),
+        patch("app.db.create_ticket", return_value={"id": "t-11", "status": "processing"}),
+        patch("app.db.update_ticket", side_effect=lambda tid, data: {"id": tid, **data}),
+        patch("app.db.create_message", side_effect=lambda data: data),
+        patch("app.db.create_agent_run", side_effect=lambda data: data),
+        patch("app.db.is_agent_enabled", return_value=True),
+        patch("app.db.count_ai_processed_today", return_value=0),
+        patch("app.db.count_replies_to_sender_last_hour", return_value=0),
+        patch("app.db.count_ai_processed_today", return_value=0),
+        patch("app.db.count_replies_to_sender_last_hour", return_value=3),
+        patch(
+            "app.services.orchestrator.classify_email",
+            return_value={
+                "intent": "question",
+                "product": "delivery",
+                "problem_type": "delay",
+                "confidence": 0.95,
+                "needs_human": False,
+                "reason": "ok",
+            },
+        ),
+        patch(
+            "app.services.orchestrator.draft_reply",
+            return_value={
+                "supported": True,
+                "reply": "Delivery takes 3 to 7 business days.",
+                "escalate": False,
+                "reason": "",
+            },
+        ),
+    ):
+        res = process_message("a@b.com", "Hi", "How long does delivery take?", send_email=True)
+
+    assert res["escalated"] is True
+    assert res["ticket"]["status"] == "awaiting_human"
+    assert "3" in res["reason"]

@@ -76,18 +76,30 @@ def is_allowed_message(
     if precedence in {"bulk", "junk", "list"}:
         return False
 
+    if "list-id" in lower_headers or "list-unsubscribe" in lower_headers:
+        return False
+
+    if lower_headers.get("return-path", "").strip() == "<>":
+        return False
+
     _, sender_addr = parseaddr(lower_headers.get("from", ""))
     sender_lower = sender_addr.strip().lower()
     if not sender_lower:
         return False
 
-    if "noreply" in sender_lower or "no-reply" in sender_lower:
+    if any(
+        bad in sender_lower
+        for bad in ("noreply", "no-reply", "mailer-daemon", "postmaster")
+    ):
         return False
 
     if own_email and sender_lower == own_email.strip().lower():
         return False
 
-    if allowed_senders and sender_lower not in allowed_senders:
+    if "*" in allowed_senders:
+        return True
+
+    if not allowed_senders or sender_lower not in allowed_senders:
         return False
 
     return True
